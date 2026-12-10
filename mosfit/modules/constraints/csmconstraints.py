@@ -16,22 +16,22 @@ class CSMConstraints(Constraint):
 
     1. R0 <= Rph <= Rcsm. The photospheric radius is within the CSM
     2. td < ts. The diffusion time is less than the shock crossing time.
+    3. Rcsm >= 1.01 R0. The CSM mass is consistent with R0 and rho.
+    4. (disabled) rho <= 1.25e5 / R0. Maximum CSM density.
+    5. (disabled) R0 <= v_ej |t_exp|. The ejecta reach the CSM before the
+       first data point.
 
     The self-similar constants (beta_F, A) are interpolated in (n, s) from the
     same table the `CSM` engine uses, so the constraint is consistent with the
     engine for any 0 <= s <= 2 (previously s = 2 values were used for all
     s != 0).
 
-    Note: this module is currently not used by the `csm` or `csmni` models.
-    It was listed in both, but its score modifier never reached the
-    likelihood (the generic `constraint` module from `model.json`, which
-    returns 0, overwrote it), so it has never affected a fit. It was removed
-    from those models to make that explicit. To enforce it, add it back and
-    point the model's `likelihood` at it, e.g.
-    ``"likelihood": {"kind": "objective",
-    "inputs": ["diagonal", "csmconstraints"]}``. Note that in a large SN IIn
-    posterior sample most draws violate condition 2, and its diffusion time
-    differs from the one used by `diffusion_csm`.
+    The `csm` and `csmni` models enforce these constraints by pointing their
+    `likelihood` at this module (``"inputs": ["diagonal",
+    "csmconstraints"]``) rather than at the generic `constraint` module,
+    whose zero score modifier would otherwise overwrite this one. Note that
+    in a large SN IIn posterior sample most draws violate condition 2, and
+    its diffusion time differs from the one used by `diffusion_csm`.
     """
 
     def __init__(self, **kwargs):
@@ -92,4 +92,28 @@ class CSMConstraints(Constraint):
         # Constraint 2: td < ts
         if (self._ts < self._td):
             self._score_modifier += LIKELIHOOD_FLOOR
+
+        # Constraint 3 (D. Jones): the CSM mass must be consistent with r0
+        # and rho, i.e. the CSM must extend at least 1% beyond r0. Written
+        # via R_csm so it holds for any s (for s = 2 it is equivalent to
+        # mcsm >= 0.04 * pi * rho * r0 ** 3).
+        if self._R_csm < 1.01 * self._r0:
+            self._score_modifier += LIKELIHOOD_FLOOR
+
+        # Constraint 4 (D. Jones): maximum density depending on r0, to avoid
+        # unphysically thick CSM. Disabled for now.
+        # if self._rho > 1.25e5 / self._r0:
+        #     self._score_modifier += LIKELIHOOD_FLOOR
+
+        # Constraint 5 (D. Jones): the ejecta must reach r0 within the
+        # (rest-frame) time between explosion and the first data point,
+        # i.e. the first data point must be affected by the CSM. Disabled:
+        # the CSM need not affect the first data point (e.g. SNe Ia with
+        # early bumps). To re-enable, add "resttimes" to this module's
+        # inputs in the model JSON and read
+        # self._rest_t_explosion = kwargs[self.key('resttexplosion')]
+        # (and import DAY_CGS).
+        # if self._r0 > self._vejecta * DAY_CGS * -self._rest_t_explosion:
+        #     self._score_modifier += LIKELIHOOD_FLOOR
+
         return {self.key('score_modifier'): self._score_modifier}
